@@ -4,8 +4,8 @@ const CACHE_NAME = 'letria-public-v2';
 const PUBLIC_FILES = new Set([
   '/manifest.webmanifest', '/offline.html', '/icon-192.png', '/icon-512.png',
   '/icon-maskable-512.png', '/og.png', '/favicon.svg',
-  '/art/ecosystem-sounds.png','/art/ecosystem-words.png','/art/ecosystem-phrases.png','/art/ecosystem-stories.png','/art/ecosystem-logic.png',
-  '/art/trail-island.png', '/art/lumi-explorer.png', '/art/hero-adventure.png', '/art/og-playful.png',
+  '/art/ecosystem-sounds.webp','/art/ecosystem-words.webp','/art/ecosystem-phrases.webp','/art/ecosystem-stories.webp','/art/ecosystem-logic.webp',
+  '/art/trail-island.webp', '/art/lumi-explorer.webp', '/art/hero-adventure.webp',
 ]);
 const INSTALL_FILES = ['/offline.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png'];
 const BUILD_ASSET = /^\/(?:assets|_next\/static|fonts)\/[a-zA-Z0-9_./-]+\.(?:m?js|css|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico)$/;
@@ -64,10 +64,11 @@ async function download(urls) {
   if (!Array.isArray(urls) || urls.length > MAX_FILES) throw new Error('INVALID_DOWNLOAD');
   const requested = urls.map(value => publicURL(value));
   if (requested.some(value => !value)) throw new Error('UNSUPPORTED_ASSET');
-  const pending = new Set(['/plataforma', '/', ...INSTALL_FILES, '/og.png', ...requested].map(value => publicURL(value)));
+  const pending = new Set(['/plataforma', '/', ...INSTALL_FILES, ...requested].map(value => publicURL(value)));
   const staged = new Map();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  // School connections can be slow; browsers end the worker after five minutes.
+  const timeout = setTimeout(() => controller.abort(), 240000);
   try {
     while (pending.size) {
       if (staged.size + pending.size > MAX_FILES) throw new Error('TOO_MANY_ASSETS');

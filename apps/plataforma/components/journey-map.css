@@ -26,7 +26,7 @@
 .island-expedition .island-board{display:grid;grid-template-columns:minmax(0,540px) minmax(225px,1fr);overflow:hidden;border:4px solid #fff;border-radius:30px;background:#fffdf7;box-shadow:0 7px 0 #d6e0ed,0 14px 30px #314d7d0b;min-width:0}
 .island-expedition .island-scenery{--node-size:76px;position:relative;isolation:isolate;overflow:hidden;min-width:0;padding-top:65px;background:linear-gradient(#35b4f0 0%,#63d2f3 20%,#82d659 70%,#42c1d1)}
 .island-expedition .island-terrain{position:relative;aspect-ratio:2/3;width:100%;isolation:isolate}
-.island-expedition .island-background{position:absolute;inset:0;background:url('/art/trail-island.png') center/cover no-repeat;user-select:none;pointer-events:none;z-index:-1}
+.island-expedition .island-background{position:absolute;inset:0;background:url('/art/trail-island.webp') center/cover no-repeat;user-select:none;pointer-events:none;z-index:-1}
 .island-expedition .island-ribbon{position:absolute;top:18px;left:50%;transform:translateX(-50%) rotate(-3deg);width:77%;z-index:4;filter:drop-shadow(0 4px 1px #44238440)}
 .island-expedition .island-ribbon:before,.island-expedition .island-ribbon:after{content:'';position:absolute;width:29px;top:12px;bottom:-7px;background:#8050d1;z-index:-1}
 .island-expedition .island-ribbon:before{left:-15px;clip-path:polygon(0 0,100% 10%,100% 100%,0 90%,26% 49%);transform:rotate(-9deg)}

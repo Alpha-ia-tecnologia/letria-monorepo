@@ -9,7 +9,7 @@ export type WorldTheme = {
 export const WORLD_THEMES: WorldTheme[] = [
   {
     positions: [[55, 73], [34, 56], [62, 37], [48, 12]],
-    id: 1, name: WORLD_NAMES[0], shortName: 'Letras', image: '/art/trail-island.png',
+    id: 1, name: WORLD_NAMES[0], shortName: 'Letras', image: '/art/trail-island.webp',
     accent: '#438e32', soft: '#edf9da', sky: '#48c0ef', title: 'Uma floresta que cresce com você',
     description: 'Entre pelas clareiras, descubra as letras e ajude a floresta a florescer. Cada conquista faz uma nova parte deste lugar ganhar vida.',
     missionLabel: 'Expedição pela floresta', habitatLabel: 'Sua floresta de descobertas', habitatIntro: 'A primeira semente está esperando por você.',
@@ -19,7 +19,7 @@ export const WORLD_THEMES: WorldTheme[] = [
   },
   {
     positions: [[52, 69], [36, 39], [61, 27], [55, 13]],
-    id: 2, name: WORLD_NAMES[1], shortName: 'Sons', image: '/art/ecosystem-sounds.png',
+    id: 2, name: WORLD_NAMES[1], shortName: 'Sons', image: '/art/ecosystem-sounds.webp',
     accent: '#8854bd', soft: '#f4e9ff', sky: '#92c9ed', title: 'Um vale que encontra sua melodia',
     description: 'Ouça a cachoeira, explore a gruta dos ecos e descubra sons parecidos. Suas conquistas formam a melodia desta ilha.',
     missionLabel: 'Expedição dos pequenos ouvintes', habitatLabel: 'A orquestra do vale', habitatIntro: 'O vale espera pela primeira nota.',
@@ -29,7 +29,7 @@ export const WORLD_THEMES: WorldTheme[] = [
   },
   {
     positions: [[51, 71.5], [38, 47.5], [62, 29.5], [54.5, 12.5]],
-    id: 3, name: WORLD_NAMES[2], shortName: 'Palavras', image: '/art/ecosystem-words.png',
+    id: 3, name: WORLD_NAMES[2], shortName: 'Palavras', image: '/art/ecosystem-words.webp',
     accent: '#127da8', soft: '#e4f7ff', sky: '#40c5ee', title: 'Palavras que conectam pequenas ilhas',
     description: 'Junte sílabas como quem constrói pontes. Viaje pelas praias e acenda o farol para conectar novas descobertas.',
     missionLabel: 'Expedição de ilha em ilha', habitatLabel: 'Seu porto de palavras', habitatIntro: 'Uma pequena praia é o começo da viagem.',
@@ -39,7 +39,7 @@ export const WORLD_THEMES: WorldTheme[] = [
   },
   {
     positions: [[56.5, 68.7], [32.5, 47], [60.5, 25.2], [48.5, 9.5]],
-    id: 4, name: WORLD_NAMES[3], shortName: 'Frases', image: '/art/ecosystem-phrases.png',
+    id: 4, name: WORLD_NAMES[3], shortName: 'Frases', image: '/art/ecosystem-phrases.webp',
     accent: '#b46e19', soft: '#fff2d4', sky: '#a1d9ed', title: 'Uma vila que chega cada vez mais alto',
     description: 'Suba pelos caminhos das frases, visite a praça da pontuação e encontre novas vistas. Sua leitura faz a vila crescer pela montanha.',
     missionLabel: 'Expedição até o alto da montanha', habitatLabel: 'Sua vila nas alturas', habitatIntro: 'A trilha começa no pé da montanha.',
@@ -49,7 +49,7 @@ export const WORLD_THEMES: WorldTheme[] = [
   },
   {
     positions: [[57.5, 67.5], [37.5, 42.5], [63, 30], [50, 17]],
-    id: 5, name: WORLD_NAMES[4], shortName: 'Histórias', image: '/art/ecosystem-stories.png',
+    id: 5, name: WORLD_NAMES[4], shortName: 'Histórias', image: '/art/ecosystem-stories.webp',
     accent: '#9852a1', soft: '#fbe9fb', sky: '#b2b3f5', title: 'Um reino que floresce com histórias',
     description: 'Abra livros, descubra personagens e explore o observatório da imaginação. Cada história ilumina uma nova parte deste reino.',
     missionLabel: 'Expedição da imaginação', habitatLabel: 'Seu reino de histórias', habitatIntro: 'O primeiro livro está pronto para ser aberto.',

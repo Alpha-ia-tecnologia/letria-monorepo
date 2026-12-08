@@ -2,7 +2,8 @@ import { activities as catalog, diagnosticQuestions, type Question } from "@/lib
 import { deriveStudentProgress, canStartActivity, scoreActivity, evaluateAnswer } from "@/lib/pedagogy";
 import type { Answers, CustomActivity, Role } from "@/lib/types";
 import { ApiError, digest, hashPassword, randomToken, valueEmail, valueId, valuePassword, valueString } from "./security";
-import { audit, db, defaults, fetchActivity, notify, now, requireRole, requireStudent, submissionRow, uid, type Auth } from "./platform";
+import { localDay } from "@/lib/dates";
+import { audit, classroomAudience, db, defaults, FAMILY_NOTICE, fetchActivity, markNoticesRead, notify, now, requireRole, requireStudent, submissionRow, uid, type Auth } from "./platform";
 import { deleteAudioObjects } from "./storage";
 import { prepareActivitySpeech } from "./prepared-speech";
 
@@ -60,7 +61,7 @@ function scoreQuestions(questions: Question[], answers: Answers) {
   return { correct, total: questions.length, score: Math.round(correct / questions.length * 100) };
 }
 async function submit(auth: Auth, body: Body, diagnostic: boolean) {
-  requireRole(auth, ["student", "teacher", "admin"]);
+  requireRole(auth, ["student"]);
   const student = await requireStudent(auth, body.studentId), studentId = String(student.id), id = valueId(body.submissionId, "Tentativa");
   const activity = diagnostic ? { id: "diagnostic", version: 1, questions: diagnosticQuestions, xp: 0, worldId: 1 } : await fetchActivity(auth, body.activityId, body.activityVersion);
   const answers = answersInput(body.answers, activity.questions), fingerprint = await digest(JSON.stringify({ studentId, activityId: activity.id, activityVersion: activity.version, answers })), duration = integer(body.durationSeconds ?? 0, 0, 7200, "Duração");
@@ -146,17 +147,12 @@ export async function dispatch(auth: Auth, body: Body): Promise<Record<string, u
     if (body.fontScale !== undefined) { if (typeof body.fontScale !== "number" || ![1, 1.15, 1.3].includes(body.fontScale)) throw new ApiError(400, "Tamanho de texto inválido."); settings.fontScale = body.fontScale; }
     await db().prepare("UPDATE sessions SET settings=? WHERE token_hash=?").bind(JSON.stringify(settings), auth.tokenHash).run(); return {};
   }
-  if (action === "readNotifications") {
-    const limited = auth.role === "student" || auth.role === "guardian";
-    const teacherFilter = " AND (student_id IS NULL OR student_id IN (SELECT id FROM students WHERE classroom_id IN (SELECT id FROM classrooms WHERE teacher_user_id=?)))";
-    const filter = limited ? " AND (student_id IS NULL OR student_id=?)" : auth.role === "teacher" ? teacherFilter : "";
-    const args = limited ? [institution, auth.studentId] : auth.role === "teacher" ? [institution, auth.userId] : [institution];
-    await db().prepare("UPDATE notifications SET read=1 WHERE institution_id=?" + filter).bind(...args).run(); return {};
-  }
+  if (action === "readNotifications") { await markNoticesRead(auth); return {}; }
   if (action === "setConsent") {
     requireRole(auth, ["guardian", "admin"]);
     const student = await requireStudent(auth, body.studentId);
     if (typeof body.consent !== "boolean") throw new ApiError(400, "Consentimento inválido.");
+    if (body.consent) requireRole(auth, ["guardian"]);
     await db().prepare("UPDATE students SET consent_audio=? WHERE id=? AND institution_id=?").bind(body.consent ? 1 : 0, student.id, institution).run();
     if (!body.consent) {
       const recordings = await db().prepare("SELECT object_key FROM recordings WHERE student_id=? AND institution_id=?").bind(student.id, institution).all();
@@ -210,8 +206,9 @@ export async function dispatch(auth: Auth, body: Body): Promise<Record<string, u
   if (action === "assignActivity") {
     const target = await classroom(auth, body.classroomId), activity = await fetchActivity(auth, body.activityId), dueDate = valueString(body.dueDate, "Prazo", 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(Date.parse(dueDate + "T12:00:00Z"))) throw new ApiError(400, "Informe uma data válida.");
+    if (dueDate < localDay(new Date())) throw new ApiError(400, "Escolha um prazo a partir de hoje.");
     await db().prepare("INSERT INTO assignments (id,institution_id,classroom_id,activity_id,title,due_date,created_at) VALUES (?,?,?,?,?,?,?)").bind(uid(), institution, target.id, activity.id, body.title ? valueString(body.title, "Título", 120) : activity.title, dueDate, stamp).run();
-    await notify(auth, "Nova missão da turma", activity.title + " · prazo " + dueDate); await audit(auth, action, activity.id); return { voicePreparation: await prepareActivitySpeech(activity) };
+    await notify(auth, "Nova missão da turma", activity.title + " · prazo " + dueDate.split("-").reverse().join("/"), classroomAudience(String(target.id))); await audit(auth, action, activity.id); return { voicePreparation: await prepareActivitySpeech(activity) };
   }
   if (action === "deleteAssignment") { const row = await scopedRecord("assignments", auth, body.id); await db().prepare("DELETE FROM assignments WHERE id=? AND institution_id=?").bind(row.id, institution).run(); return {}; }
   if (action === "saveActivity") {
@@ -234,7 +231,7 @@ export async function dispatch(auth: Auth, body: Body): Promise<Record<string, u
   if (action === "addNote") {
     const student = await requireStudent(auth, body.studentId), text = valueString(body.text, "Anotação", 3000), type = body.type === "intervention" ? "intervention" : "observation";
     await db().prepare("INSERT INTO notes (id,institution_id,student_id,text,type,author,created_at) VALUES (?,?,?,?,?,?,?)").bind(uid(), institution, student.id, text, type, auth.isDemo ? "Prof. Marina · fictícia" : auth.name, stamp).run();
-    if (type === "intervention") await notify(auth, "Uma nova orientação para aprender", text, String(student.id));
+    if (type === "intervention") await notify(auth, FAMILY_NOTICE, text, String(student.id));
     await audit(auth, action, String(student.id)); return {};
   }
   if (action === "deleteNote") { const row = await scopedRecord("notes", auth, body.id); await db().prepare("DELETE FROM notes WHERE id=? AND institution_id=?").bind(row.id, institution).run(); return {}; }

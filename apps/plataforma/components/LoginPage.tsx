@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, Eye, EyeOff, GraduationCap, KeyRound, LoaderCircle, LockKeyhole, Mail, School, Sparkles, Users } from "lucide-react";
 import { api, cachePlatform, cachedPlatform, clearOffline, queued } from "@/lib/client";
-import type { PlatformAction } from "@/lib/types";
+import type { PlatformAction, PlatformSession } from "@/lib/types";
 import "./login-page.css";
 import "./entry-guidance.css";
 
@@ -33,6 +33,15 @@ function LoginView({ initialMode = "login" }: Props) {
       : "Professores, responsáveis e equipe da escola entram com e-mail e senha.";
 
   useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
+  // Reached with the Back button, for example: whoever is already signed in does not need to type again.
+  const [active, setActive] = useState<PlatformSession | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/session", { credentials: "same-origin", cache: "no-store" }).then(response => response.json() as Promise<{ session?: PlatformSession | null }>)
+      .then(result => { if (!cancelled && result.session && !result.session.isDemo) setActive(result.session); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   function chooseMode(next: LoginMode) {
     if (submitting.current) return;
@@ -94,13 +103,13 @@ function LoginView({ initialMode = "login" }: Props) {
         <div className="lg-adventure">
           {/* Existing local artwork is intentionally served without a remote image service. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="lg-adventure-image" src="/art/hero-adventure.png" alt="Um pequeno explorador em um mundo colorido de descobertas." width={1536} height={1024} fetchPriority="high" />
+          <img className="lg-adventure-image" src="/art/hero-adventure.webp" alt="Um pequeno explorador em um mundo colorido de descobertas." width={1536} height={1024} fetchPriority="high" />
           <span className="lg-adventure-note"><span><Check size={15} /></span>Uma conquista de cada vez</span>
           <span className="lg-art-star lg-art-star-one" aria-hidden="true">✦</span><span className="lg-art-star lg-art-star-two" aria-hidden="true">✦</span>
         </div>
         <div className="lg-lumi-note">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/art/lumi-explorer.png" width={1254} height={1254} alt="Lumi, companheira de aventuras." />
+          <img src="/art/lumi-explorer.webp" width={1254} height={1254} alt="Lumi, companheira de aventuras." />
           <div><strong>Tem companhia nessa jornada.</strong><p>A Lumi ajuda a transformar dúvidas em novas descobertas.</p></div>
         </div>
       </div>
@@ -112,6 +121,7 @@ function LoginView({ initialMode = "login" }: Props) {
         <span className={`lg-access-icon ${isStudent ? "lg-access-icon-student" : ""}`} aria-hidden="true">{isRegister ? <School size={28} /> : isStudent ? <GraduationCap size={29} /> : <BookOpen size={27} />}</span>
         <h2 id="lg-access-title">{accessTitle}</h2>
         <p className="lg-intro">{accessHelp}</p>
+        {active && !isRegister && <aside className="eg-register-guidance"><Check size={22} aria-hidden="true" /><div><strong>{active.name} já entrou neste dispositivo</strong><p>Se não for você, entre abaixo com o seu acesso.</p><Link prefetch={false} href="/plataforma">Continuar como {active.name.split(" ")[0]} <ArrowRight size={15} /></Link></div></aside>}
         {!isRegister ? <section className="eg-access-choice" aria-labelledby="eg-choice-title">
           <h3 id="eg-choice-title"><span>1</span> Escolha quem vai entrar</h3>
           <div className="eg-access-options" role="group" aria-label="Tipo de acesso">

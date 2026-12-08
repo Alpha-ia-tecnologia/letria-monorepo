@@ -1,6 +1,7 @@
 import { activities, diagnosticQuestions, getActivity, worlds } from "./content";
 import type { Activity, Question } from "./content";
 import { getJourney } from "./journey";
+import { localDay } from "./dates";
 
 export type Answer = string | string[];
 export type Attempt = {
@@ -109,11 +110,6 @@ function timestamp(now?: string | Date): string {
   if (!Number.isFinite(value.getTime())) throw new Error("Data de atividade inválida.");
   return value.toISOString();
 }
-function localDay(iso: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date(iso));
-}
 function withStudyDay(progress: StudentProgress, iso: string): StudentProgress {
   const day = localDay(iso);
   if (day === progress.lastStudyDate || (progress.lastStudyDate && day < progress.lastStudyDate)) return progress;
@@ -166,7 +162,13 @@ export function deriveStudentProgress(submissions: SubmissionEvidence[]): Studen
   const conquered = new Set<string>();
   const chronological = [...submissions].sort((a, b) => a.completedAt.localeCompare(b.completedAt));
   for (const submission of chronological) {
-    if (submission.activityId !== "diagnostic" && !getActivity(submission.activityId)) continue;
+    if (submission.activityId !== "diagnostic" && !getActivity(submission.activityId)) {
+      // Bank and teacher activities are real practice days and discoveries, but do not open worlds.
+      const { completedActivityIds } = progress;
+      progress = withStudyDay({ ...progress, completedActivityIds: completedActivityIds.includes(submission.activityId)
+        ? completedActivityIds : [...completedActivityIds, submission.activityId] }, submission.completedAt);
+      continue;
+    }
     for (const question of questionList(submission.activityId)) {
       const answer = submission.answers[question.id];
       if (answer !== undefined) progress = recordAttempt(progress, {

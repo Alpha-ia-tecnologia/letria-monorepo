@@ -13,16 +13,34 @@ export interface Auth extends PlatformSession { tokenHash: string; settings: Pla
 export const defaults = { sound: true, reducedMotion: false, fontScale: 1 };
 const privileged = (auth: Auth) => auth.role === "teacher" || auth.role === "admin";
 export function requireRole(auth: Auth, roles: Role[]): void { if (!roles.includes(auth.role)) throw new ApiError(403, "Seu perfil não tem permissão para esta ação.", "FORBIDDEN"); }
-export async function rateLimit(request: Request, operation: string, identifier = "", limit = 20): Promise<void> {
+const tooManyAttempts = () => new ApiError(429, "Muitas tentativas. Aguarde 15 minutos para tentar novamente.", "RATE_LIMIT");
+async function limitKey(request: Request, operation: string, identifier = ""): Promise<string> {
   // Node only uses the header injected from the socket/trusted proxy by start-node.
   // Worker requests retain Cloudflare's own verified connecting IP binding.
   const ipHeader = (env as unknown as { LETRIA_RUNTIME?: string }).LETRIA_RUNTIME === "node"
     ? "x-letria-client-ip" : "CF-Connecting-IP";
-  const key = await digest(operation + ":" + (request.headers.get(ipHeader) || "local") + ":" + identifier);
-  const time = Date.now(); const reset = time + 15 * 60 * 1000;
+  return digest(operation + ":" + (request.headers.get(ipHeader) || "local") + ":" + identifier);
+}
+async function countAttempt(key: string, windowMs = 15 * 60 * 1000): Promise<number> {
+  const time = Date.now(), reset = time + windowMs;
   await db().prepare("INSERT INTO rate_limits (key,count,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.reset_at<? THEN 1 ELSE rate_limits.count+1 END, reset_at=CASE WHEN rate_limits.reset_at<? THEN ? ELSE rate_limits.reset_at END").bind(key, reset, time, time, reset).run();
   const row = await db().prepare("SELECT count FROM rate_limits WHERE key=?").bind(key).first();
-  if (Number(row?.count) > limit) throw new ApiError(429, "Muitas tentativas. Aguarde 15 minutos para tentar novamente.", "RATE_LIMIT");
+  return Number(row?.count);
+}
+async function attemptsSoFar(key: string): Promise<number> {
+  const row = await db().prepare("SELECT count FROM rate_limits WHERE key=? AND reset_at>=?").bind(key, Date.now()).first();
+  return Number(row?.count || 0);
+}
+export async function rateLimit(request: Request, operation: string, identifier = "", limit = 20): Promise<void> {
+  if (await countAttempt(await limitKey(request, operation, identifier)) > limit) throw tooManyAttempts();
+}
+/** Demonstrations are anonymous, so their paid AI has a ceiling per network and another for everyone per day. */
+export async function demoAiAllowed(request: Request, auth: Auth, operation: "tutor" | "speech"): Promise<boolean> {
+  if (!auth.isDemo) return true;
+  const setting = (env as unknown as { DEMO_AI_DAILY_LIMIT?: string }).DEMO_AI_DAILY_LIMIT?.trim();
+  const daily = setting && /^\d+$/.test(setting) ? Number(setting) : 300;
+  if (!daily || await countAttempt(await limitKey(request, "demo-ai-" + operation)) > 60) return false;
+  return await countAttempt(await digest("demo-ai-day:" + operation), 24 * 60 * 60 * 1000) <= daily;
 }
 export async function getAuth(request: Request): Promise<Auth | null> {
   const token = request.headers.get("cookie")?.match(/(?:^|;\s*)letria_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -83,7 +101,9 @@ export async function authenticateAction(request: Request, body: Record<string, 
     return newSession(userId, "admin");
   }
   if (action === "login") {
-    const email = valueEmail(body.email), password = valueString(body.password, "Senha", 128);
+    // Registration keeps the password exactly as typed, so sign in must not trim it.
+    const email = valueEmail(body.email), password = typeof body.password === "string" ? body.password : "";
+    if (!password || password.length > 128) throw new ApiError(400, "Informe sua senha.");
     await rateLimit(request, "login", email, 12);
     const row = await db().prepare("SELECT id,role,password_hash FROM users WHERE email=?").bind(email).first();
     const valid = await verifyPassword(password, row?.password_hash ? String(row.password_hash) : "pbkdf2-sha256$100000$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000");
@@ -92,10 +112,13 @@ export async function authenticateAction(request: Request, body: Record<string, 
     return newSession(String(row.id), row.role as Role);
   }
   if (action === "studentLogin") {
-    await rateLimit(request, "student-login", "", 12);
+    // A school shares one address, so only wrong codes count. With 48-bit random
+    // codes this ceiling keeps guessing hopeless while children may mistype.
+    const wrongCodes = await limitKey(request, "student-login-wrong");
+    if (await attemptsSoFar(wrongCodes) >= 300) throw tooManyAttempts();
     const code = valueString(body.code, "Código", 40).replace(/[-\s]/g, "").toUpperCase();
     const row = await db().prepare("SELECT id,institution_id,name FROM students WHERE code_hash=?").bind(await digest(code)).first();
-    if (!row) throw new ApiError(401, "Código de estudante inválido.", "INVALID_CREDENTIALS");
+    if (!row) { await countAttempt(wrongCodes); throw new ApiError(401, "Código de estudante inválido.", "INVALID_CREDENTIALS"); }
     let user = await db().prepare("SELECT id FROM users WHERE student_id=? AND role='student'").bind(row.id).first();
     if (!user) {
       const userId = uid();
@@ -120,33 +143,83 @@ export async function requireStudent(auth: Auth, rawId?: unknown): Promise<Row> 
   return student;
 }
 export function submissionRow(row: Row): Submission { return { id: String(row.id), studentId: String(row.student_id), activityId: String(row.activity_id), activityVersion: Number(row.activity_version), score: Number(row.score), correct: Number(row.correct), total: Number(row.total), xpEarned: Number(row.xp_earned), answers: JSON.parse(String(row.answers)), completedAt: String(row.completed_at), durationSeconds: Number(row.duration_seconds), isDiagnostic: Boolean(row.is_diagnostic) }; }
-export async function bootstrap(auth: Auth): Promise<PlatformData> {
+// A guidance note is written for adults and must never be listed for the child.
+export const FAMILY_NOTICE = "Uma nova orientação para aprender";
+/** Audience kept in notifications.student_id: a student, one class, or null for the whole school. */
+export const classroomAudience = (classroomId: string) => "classroom:" + classroomId;
+function noticeScope(auth: Auth): { filter: string; args: unknown[] } {
+  if (auth.role === "admin") return { filter: "", args: [] };
+  if (auth.role === "teacher") return {
+    filter: " AND (student_id IS NULL OR student_id IN (SELECT id FROM students WHERE classroom_id IN (SELECT id FROM classrooms WHERE teacher_user_id=?)) OR student_id IN (SELECT 'classroom:'||id FROM classrooms WHERE teacher_user_id=?))",
+    args: [auth.userId, auth.userId],
+  };
+  const own = auth.studentId || "none";
+  return {
+    filter: " AND (student_id IS NULL OR student_id=? OR student_id IN (SELECT 'classroom:'||classroom_id FROM students WHERE id=?))" + (auth.role === "student" ? " AND title<>?" : ""),
+    args: auth.role === "student" ? [own, own, FAMILY_NOTICE] : [own, own],
+  };
+}
+/** Each person has a personal reading mark; one child opening the bell changes nothing for classmates. */
+export async function markNoticesRead(auth: Auth): Promise<void> {
+  await db().batch([
+    db().prepare("DELETE FROM audit_logs WHERE institution_id=? AND user_id=? AND action='readNotifications'").bind(auth.institutionId, auth.userId),
+    db().prepare("INSERT INTO audit_logs (id,institution_id,user_id,action,detail,created_at) VALUES (?,?,?,'readNotifications','',?)").bind(uid(), auth.institutionId, auth.userId, now()),
+  ]);
+}
+/**
+ * Answers of the students this person can see. A panel that already holds the older ones says so with
+ * the mark from its last reply (known) and receives only what is new. Any difference in account,
+ * students or number of older answers falls back to the full list.
+ */
+async function panelSubmissions(auth: Auth, filter: string, args: unknown[], studentIds: string[], known?: string | null) {
+  const query = (columns: string, extra: string) => "SELECT " + columns + " FROM submissions WHERE institution_id=?" + filter + extra;
+  const scope = (await digest(JSON.stringify([auth.institutionId, auth.userId, auth.role, ...studentIds.sort()]))).slice(0, 24);
+  const version = (total: number, last: string) => [total, last, scope].join("|");
+  const [, total, last] = known?.match(/^(\d{1,9})\|(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\|([0-9a-f]{24})$/) ?? [];
+  if (known && last && known === version(Number(total), last) && Number.isFinite(Date.parse(last))) {
+    const [newer, older] = await Promise.all([
+      db().prepare(query("*", " AND completed_at>? ORDER BY completed_at DESC")).bind(...args, last).all(),
+      db().prepare(query("COUNT(*) AS total", " AND completed_at<=?")).bind(...args, last).first(),
+    ]);
+    if (Number(older?.total) === Number(total)) {
+      const submissions = newer.results.map(submissionRow);
+      return { submissions, submissionsSince: known, submissionsVersion: version(Number(total) + submissions.length, submissions[0]?.completedAt ?? last) };
+    }
+  }
+  const submissions = (await db().prepare(query("*", " ORDER BY completed_at DESC")).bind(...args).all()).results.map(submissionRow);
+  return { submissions, submissionsVersion: version(submissions.length, submissions[0]?.completedAt ?? "") };
+}
+export async function bootstrap(auth: Auth, knownSubmissions?: string | null): Promise<PlatformData> {
   const institution = auth.institutionId, limited = !privileged(auth), teacher = auth.role === "teacher";
   const taughtClasses = "SELECT id FROM classrooms WHERE teacher_user_id=?";
   const taughtStudents = "SELECT id FROM students WHERE classroom_id IN (" + taughtClasses + ")";
   const studentFilter = limited ? " AND student_id=?" : teacher ? " AND student_id IN (" + taughtStudents + ")" : "";
   const studentArgs = limited ? [institution, auth.studentId || "none"] : teacher ? [institution, auth.userId] : [institution];
-  const [studentsResult, classroomsResult, submissionsResult, assignmentsResult, notesResult, notificationsResult, activitiesResult, recordingsResult, staffResult] = await Promise.all([
-    db().prepare("SELECT s.*,c.name AS classroom_name FROM students s LEFT JOIN classrooms c ON c.id=s.classroom_id WHERE s.institution_id=?" + (limited ? " AND s.id=?" : teacher ? " AND s.classroom_id IN (" + taughtClasses + ")" : "") + " ORDER BY s.created_at,s.name").bind(...studentArgs).all(),
+  const notices = noticeScope(auth);
+  const students = db().prepare("SELECT s.*,c.name AS classroom_name FROM students s LEFT JOIN classrooms c ON c.id=s.classroom_id WHERE s.institution_id=?" + (limited ? " AND s.id=?" : teacher ? " AND s.classroom_id IN (" + taughtClasses + ")" : "") + " ORDER BY s.created_at,s.name").bind(...studentArgs).all();
+  const [studentsResult, classroomsResult, submissions, assignmentsResult, notesResult, notificationsResult, activitiesResult, recordingsResult, staffResult, readMark] = await Promise.all([
+    students,
     db().prepare("SELECT * FROM classrooms WHERE institution_id=?" + (limited ? " AND id IN (SELECT classroom_id FROM students WHERE id=?)" : teacher ? " AND teacher_user_id=?" : "") + " ORDER BY created_at").bind(...studentArgs).all(),
-    db().prepare("SELECT * FROM submissions WHERE institution_id=?" + studentFilter + " ORDER BY completed_at DESC").bind(...studentArgs).all(),
+    students.then(found => panelSubmissions(auth, studentFilter, studentArgs, found.results.map(row => String(row.id)), knownSubmissions)),
     db().prepare("SELECT * FROM assignments WHERE institution_id=?" + (limited ? " AND classroom_id IN (SELECT classroom_id FROM students WHERE id=?)" : teacher ? " AND classroom_id IN (" + taughtClasses + ")" : "") + " ORDER BY created_at DESC").bind(...studentArgs).all(),
     auth.role === "student" ? Promise.resolve({ results: [] }) : db().prepare("SELECT * FROM notes WHERE institution_id=?" + studentFilter + (auth.role === "guardian" ? " AND type='intervention'" : "") + " ORDER BY created_at DESC").bind(...studentArgs).all(),
-    db().prepare("SELECT * FROM notifications WHERE institution_id=?" + (limited ? " AND (student_id IS NULL OR student_id=?)" : teacher ? " AND (student_id IS NULL OR student_id IN (" + taughtStudents + "))" : "") + " ORDER BY created_at DESC LIMIT 30").bind(...studentArgs).all(),
+    db().prepare("SELECT * FROM notifications WHERE institution_id=?" + notices.filter + " ORDER BY created_at DESC LIMIT 30").bind(institution, ...notices.args).all(),
     db().prepare("SELECT a.*, (SELECT body FROM activity_versions v WHERE v.activity_id=a.id ORDER BY version DESC LIMIT 1) AS published_body, (SELECT version FROM activity_versions v WHERE v.activity_id=a.id ORDER BY version DESC LIMIT 1) AS published_version FROM activities a WHERE a.institution_id=?" + (limited ? " AND (a.status='published' OR EXISTS (SELECT 1 FROM activity_versions v WHERE v.activity_id=a.id))" : "") + " ORDER BY a.created_at DESC").bind(institution).all(),
     db().prepare("SELECT * FROM recordings WHERE institution_id=?" + studentFilter + " ORDER BY created_at DESC").bind(...studentArgs).all(),
-    auth.role === "admin" ? db().prepare("SELECT id,name,email,role,student_id FROM users WHERE institution_id=? AND role IN ('teacher','guardian','admin') ORDER BY name").bind(institution).all() : Promise.resolve({ results: [] })
+    auth.role === "admin" ? db().prepare("SELECT id,name,email,role,student_id FROM users WHERE institution_id=? AND role IN ('teacher','guardian','admin') ORDER BY name").bind(institution).all() : Promise.resolve({ results: [] }),
+    db().prepare("SELECT MAX(created_at) AS at FROM audit_logs WHERE institution_id=? AND user_id=? AND action='readNotifications'").bind(institution, auth.userId).first()
   ]);
+  const readUntil = readMark?.at ? Date.parse(String(readMark.at)) : 0;
   const { settings } = auth; const session: PlatformSession = { userId: auth.userId, name: auth.name, email: auth.email, role: auth.role, isDemo: auth.isDemo, institutionId: auth.institutionId, institutionName: auth.institutionName, studentId: auth.studentId };
   return {
     session, settings, serverTime: now(),
     staff: auth.isDemo && auth.role === "admin" ? [{ id: auth.userId, name: "Prof. Marina · fictícia", role: "teacher", studentId: null }] : staffResult.results.map((r: Row) => ({ id: String(r.id), name: String(r.name), ...(r.email ? { email: String(r.email) } : {}), role: r.role as "teacher" | "guardian" | "admin", studentId: r.student_id ? String(r.student_id) : null })),
     students: studentsResult.results.map((r) => ({ id: String(r.id), name: String(r.name), classroomId: r.classroom_id ? String(r.classroom_id) : null, classroomName: String(r.classroom_name || "Sem turma"), avatar: String(r.avatar), grade: String(r.grade), consentAudio: Boolean(r.consent_audio), createdAt: String(r.created_at) })),
     classrooms: classroomsResult.results.map((r) => ({ id: String(r.id), name: String(r.name), grade: String(r.grade), teacherName: String(r.teacher_name), teacherUserId: r.teacher_user_id ? String(r.teacher_user_id) : null, createdAt: String(r.created_at) })),
-    submissions: submissionsResult.results.map(submissionRow),
+    ...submissions,
     assignments: assignmentsResult.results.map((r) => ({ id: String(r.id), classroomId: String(r.classroom_id), activityId: String(r.activity_id), title: String(r.title), dueDate: String(r.due_date), createdAt: String(r.created_at) })),
     notes: notesResult.results.map((r: Row) => ({ id: String(r.id), studentId: String(r.student_id), text: String(r.text), type: r.type as "observation" | "intervention", author: String(r.author), createdAt: String(r.created_at) })),
-    notifications: notificationsResult.results.map((r) => ({ id: String(r.id), title: String(r.title), text: String(r.text), read: Boolean(r.read), createdAt: String(r.created_at) })),
+    notifications: notificationsResult.results.map((r) => ({ id: String(r.id), title: String(r.title), text: String(r.text), read: Boolean(r.read) || Date.parse(String(r.created_at)) <= readUntil, createdAt: String(r.created_at) })),
     customActivities: activitiesResult.results.map((r) => ({ ...JSON.parse(String(limited && r.published_body ? r.published_body : r.body)), id: String(r.id), version: Number(limited && r.published_version ? r.published_version : r.version), status: limited ? "published" : r.status, createdAt: String(r.created_at) } as CustomActivity)),
     recordings: recordingsResult.results.map((r) => ({ id: String(r.id), studentId: String(r.student_id), activityId: String(r.activity_id), mimeType: String(r.mime_type), size: Number(r.size), createdAt: String(r.created_at) }))
   };

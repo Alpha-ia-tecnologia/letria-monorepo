@@ -38,4 +38,9 @@ export function jsonResponse(payload: unknown, status = 200, cookie?: string): R
   if (cookie) headers.set("Set-Cookie", cookie);
   return new Response(JSON.stringify(payload), { status, headers });
 }
+/** An outage must be visible to whoever runs the server; messages, keys and provider details stay out of the log. */
+export function reportOutage(service: string, error: unknown, status?: number): void {
+  const reason = status && status >= 400 ? "HTTP " + status : error instanceof Error && /^[A-Za-z]+$/.test(error.name) ? error.name : "invalid response";
+  console.error("Letria: " + service + " unavailable (" + reason + ")");
+}
 export function errorResponse(error: unknown): Response { if (error instanceof ApiError) return jsonResponse({ ok: false, error: error.message, code: error.code }, error.status); console.error("Platform API failure", error); return jsonResponse({ ok: false, error: "Não foi possível concluir agora. Tente novamente em instantes.", code: "SERVER_ERROR" }, 500); }

@@ -3,8 +3,8 @@ import { env } from 'cloudflare:workers';
 import { diagnosticQuestions, type Activity } from '@/lib/content';
 import { preparedTutorReply } from '@/lib/speech-content';
 import { localTutorReply, type TutorContext, type TutorMessage } from '@/lib/tutor';
-import { fetchActivity, getAuth, rateLimit } from '@/lib/server/platform';
-import { ApiError, ensureSameOrigin, errorResponse, jsonResponse, valueString } from '@/lib/server/security';
+import { demoAiAllowed, fetchActivity, getAuth, rateLimit } from '@/lib/server/platform';
+import { ApiError, ensureSameOrigin, errorResponse, jsonResponse, reportOutage, valueString } from '@/lib/server/security';
 import { readBounded } from '@/lib/server/storage';
 import { selectTutorProvider, tutorProviderRequest, tutorProviderReply, readTutorProviderResponse, type TutorEnvironment } from '@/lib/server/tutor-provider';
 
@@ -55,6 +55,8 @@ async function handlePOST(request: Request) {
     if (prepared) return jsonResponse({ ok: true, reply: prepared, mode: 'local', provider: 'local', prepared: true });
     const configuration = config();
     if (configuration.provider === 'local') return fallback('unconfigured');
+    if (!await demoAiAllowed(request, auth, 'tutor')) return fallback('unavailable');
+    let status: number | undefined;
     try {
       request.signal.throwIfAborted();
       const providerRequest = tutorProviderRequest(configuration, message, history, context);
@@ -63,11 +65,15 @@ async function handlePOST(request: Request) {
         method: 'POST', headers: { Authorization: 'Bearer ' + configuration.key, 'Content-Type': 'application/json' },
         body: JSON.stringify(providerRequest.body), redirect: 'manual', signal,
       });
+      status = response.status;
       const result = await readTutorProviderResponse(response, signal);
       const reply = tutorProviderReply(configuration.provider, result);
-      if (!reply) return fallback('unavailable');
+      if (!reply) { reportOutage('tutor ' + configuration.provider, undefined); return fallback('unavailable'); }
       return jsonResponse({ ok: true, reply, mode: 'ai', provider: configuration.provider });
-    } catch { return fallback('unavailable'); }
+    } catch (error) {
+      if (!request.signal.aborted) reportOutage('tutor ' + configuration.provider, error, status);
+      return fallback('unavailable');
+    }
   } catch (error) { return errorResponse(error); }
 }
 

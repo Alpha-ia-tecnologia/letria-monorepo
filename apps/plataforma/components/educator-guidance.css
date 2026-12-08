@@ -52,12 +52,19 @@
 .educator .ed-consent{align-items:flex-start;flex-wrap:wrap}
 .educator .ed-consent>div{align-items:flex-start;flex:1 1 400px}
 .educator .ed-consent p{font-size:.9rem}
+@media(max-width:760px){.educator .ed-consent{flex-direction:column;flex-wrap:nowrap}.educator .ed-consent>div{flex:0 1 auto}}
 .educator .ed-consent .ed-switch{margin-top:10px;min-height:44px;white-space:normal;max-width:100%}
 .ed-consent .ed-switch strong{font-size:.85rem}
 .educator .ed-journey button:focus-visible,.ed-dashboard-details>summary:focus-visible,.ed-family-progress-details>summary:focus-visible{outline:3px solid #835fd2;outline-offset:4px}
 @media(max-width:900px){.ed-dashboard-detail-content .ed-dashboard-grid{grid-template-columns:1fr}.ed-prerequisite{align-items:flex-start;flex-direction:column}.ed-family-home-action{gap:14px}}
-@media(max-width:600px){.ed-next-step{gap:12px}.ed-next-step>.ed-stat-icon{display:none}.ed-journey-steps{grid-template-columns:1fr}.ed-journey-steps button{padding:14px}.ed-journey-steps .current button{padding:13px}.ed-journey-steps small{margin-top:4px}.ed-family-home-action{display:block}.ed-family-home-action>.ed-stat-icon{margin-bottom:12px}.ed-section-guide{padding:16px}.ed-dashboard-detail-content>.panel{padding:16px}.educator .ed-consent>div{flex-basis:100%}.ed-family-welcome{align-items:flex-start}.ed-family-welcome h2{font-size:1.35rem}}
+@media(max-width:600px){.ed-next-step{gap:12px}.ed-next-step>.ed-stat-icon{display:none}.ed-journey-steps{grid-template-columns:1fr}.ed-journey-steps button{padding:14px}.ed-journey-steps .current button{padding:13px}.ed-journey-steps small{margin-top:4px}.ed-family-home-action{display:block}.ed-family-home-action>.ed-stat-icon{margin-bottom:12px}.ed-section-guide{padding:16px}.ed-dashboard-detail-content>.panel{padding:16px}.ed-family-welcome{align-items:flex-start}.ed-family-welcome h2{font-size:1.35rem}}
 @media(prefers-reduced-motion:reduce){.ed-dashboard-details>summary svg,.ed-family-progress-details>summary svg{transition:none}}
+body .educator .ed-notification.unread h3{color:#4b2f86}
+body .educator .ed-report-method,body .educator .ed-report-method p{color:#54476a}
+body .educator .ed-report-method strong{color:#4b2f86}
+.ed-more-rows{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding-top:18px}
+/* Keeps the student's name visible beside the actions when the table is wider than the screen. */
+@media(max-width:760px){.educator .ed-table :is(th,td):first-child{position:sticky;left:0;z-index:1}.educator .ed-table td:first-child{background:var(--panel)}.educator .ed-table .ed-name{min-width:0;max-width:34vw;overflow-wrap:break-word}}
 @media print{.ed-journey,.ed-section-guide,.ed-prerequisite{display:none}}
 
 .ed-modal .ed-code-done{margin-left:12px;margin-top:12px}

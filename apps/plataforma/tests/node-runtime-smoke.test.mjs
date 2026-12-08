@@ -47,6 +47,11 @@ test('built Node server serves the app behind an explicitly trusted HTTPS proxy'
     assert.deepEqual(await response.json(), { ok: true });
     assert.match(response.headers.get('cache-control'), /no-store/);
   });
+  await t.test('a monitor can ask whether the database is really answering', async () => {
+    const response = await fetch(base + '/api/health?banco=1');
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false });
+  });
   await t.test('landing and login are available', async () => {
     for (const route of ['/', '/login', '/plataforma']) {
       const response = await fetch(base + route);
@@ -64,10 +69,31 @@ test('built Node server serves the app behind an explicitly trusted HTTPS proxy'
   // vinext 0.0.50 caches path.relative() using native separators. Its Node target
   // cannot serve nested static paths on Windows; Easypanel and CI run Linux.
   await t.test('nested static assets are available on the Linux deployment target', { skip: process.platform === 'win32' }, async () => {
-    const image = await fetch(base + '/art/lumi-explorer.png');
+    const image = await fetch(base + '/art/lumi-explorer.webp');
     assert.equal(image.status, 200);
-    assert.match(image.headers.get('content-type'), /image\/png/);
+    assert.match(image.headers.get('content-type'), /image\/webp/);
     await image.arrayBuffer();
+  });
+  await t.test('the install manifest has a type accepted by the offline download', async () => {
+    const response = await fetch(base + '/manifest.webmanifest');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^application\/(?:manifest\+)?json/);
+    assert.equal((await response.json()).start_url, '/plataforma');
+  });
+  await t.test('scripts are compressed for slow school connections', { skip: process.platform === 'win32' }, async () => {
+    const html = await (await fetch(base + '/')).text();
+    const framework = html.match(/\/assets\/framework-[\w-]+\.js/)?.[0];
+    assert.ok(framework);
+    const response = await fetch(base + framework, { headers: { 'Accept-Encoding': 'br, gzip' } });
+    assert.match(response.headers.get('content-encoding') ?? '', /^(?:br|gzip)$/);
+    assert.ok((await response.text()).length > 0);
+  });
+  await t.test('a two-minute reading recording is not cut off by the upload limit', async () => {
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(6 * 1024 * 1024)], { type: 'audio/webm' }), 'leitura.webm');
+    const response = await fetch(base + '/api/audio', { method: 'POST', headers: { Origin: base }, body: form });
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).ok, false);
   });
   await t.test('forwarded HTTPS origin is accepted only for the configured host', async () => {
     const headers = { 'X-Forwarded-Host': 'letria.production.test', 'X-Forwarded-Proto': 'https', Origin: 'https://letria.production.test' };

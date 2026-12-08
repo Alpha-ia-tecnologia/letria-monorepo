@@ -30,8 +30,10 @@ async function transaction<T>(store: string, mode: IDBTransactionMode, operation
 }
 export const cachePlatform = (data: PlatformData) => transaction('cache', 'readwrite', store => store.put(data, 'platform'));
 export const cachedPlatform = () => transaction<PlatformData | undefined>('cache', 'readonly', store => store.get('platform'));
+/** Forget the school's data on this device. Activities saved to continue later (drafts) stay. */
 export const clearOffline = async (options?: { preserveQueue?: boolean }) => {
-  await transaction('cache', 'readwrite', store => store.clear());
+  panelCopy = undefined;
+  await transaction('cache', 'readwrite', store => store.delete('platform'));
   if (!options?.preserveQueue) await transaction('queue', 'readwrite', store => store.clear());
 };
 export interface QueuedAnswer { id: string; owner: string; action: PlatformAction; createdAt: string }
@@ -47,6 +49,25 @@ export function queuedSubmissionAction(item: QueuedAnswer): Extract<PlatformActi
 export const enqueue = (item: QueuedAnswer) => transaction('queue', 'readwrite', store => store.put(item));
 export const queued = () => transaction<QueuedAnswer[]>('queue', 'readonly', store => store.getAll());
 export const dequeue = (id: string) => transaction('queue', 'readwrite', store => store.delete(id));
+/**
+ * Send saved answers in the order they were made. An answer the school can never accept (an activity
+ * that was removed, for example) is dropped so it does not hold back the following ones; anything
+ * that may still work later is kept.
+ */
+export async function sendQueued(items: QueuedAnswer[], actions: { send: (item: QueuedAnswer) => Promise<unknown>; remove: (id: string) => Promise<unknown> }) {
+  const outcome = { sent: 0, refused: 0, stopped: false };
+  for (const item of [...items].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    try { await actions.send(item); outcome.sent++; }
+    catch (error) {
+      const status = error instanceof ApiClientError ? error.status : undefined;
+      if (status === 403) continue;
+      if (status !== 400 && status !== 404 && status !== 409) { outcome.stopped = true; break; }
+      outcome.refused++;
+    }
+    await actions.remove(item.id);
+  }
+  return outcome;
+}
 
 /** A draft stays on this device and is isolated by signed-in account and activity. */
 export interface GameDraft {
@@ -128,17 +149,43 @@ export const loadGameDraft = (owner: string, activityId: string) =>
 export const clearGameDraft = (owner: string, activityId: string) =>
   transaction('cache', 'readwrite', store => store.delete(draftKey(owner, activityId)));
 
+const CONNECTION_MESSAGE = 'Não conseguimos falar com a plataforma. Confira a internet e tente novamente.';
 export class ApiClientError extends Error {
-  constructor(message: string, public readonly code?: string) { super(message); this.name = 'ApiClientError'; }
+  constructor(message: string, public readonly code?: string, public readonly status?: number) { super(message); this.name = 'ApiClientError'; }
 }
-export async function api(action?: PlatformAction, options?: { demo?: boolean }): Promise<ApiResult> {
-  const response = await fetch(!action && options?.demo ? '/api/platform?demo=1' : '/api/platform', {
-    method: action ? 'POST' : 'GET',
-    headers: action ? { 'Content-Type': 'application/json' } : undefined,
-    body: action ? JSON.stringify(action) : undefined,
-    credentials: 'same-origin', cache: 'no-store',
-  });
-  const result = await response.json() as ApiResult;
-  if (!response.ok || !result.ok) throw new ApiClientError(result.error || 'Não foi possível salvar. Tente novamente.', result.code);
+/** The platform could not be reached, so trying again later may work; nothing was refused. */
+export function isConnectionError(error: unknown): boolean {
+  return error instanceof ApiClientError && (error.code === 'OFFLINE' || (error.status ?? 0) >= 500);
+}
+/** Answers already on this page, so each reply only needs to bring the new ones. */
+let panelCopy: { version: string; submissions: Submission[] } | undefined;
+export async function api(action?: PlatformAction, options?: { demo?: boolean; timeoutMs?: number }): Promise<ApiResult> {
+  const known = panelCopy, timeoutMs = options?.timeoutMs ?? 25_000;
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response, result: ApiResult;
+  try {
+    response = await fetch(!action && options?.demo ? '/api/platform?demo=1' : '/api/platform', {
+      method: action ? 'POST' : 'GET',
+      headers: { ...(action ? { 'Content-Type': 'application/json' } : {}), ...(known ? { 'X-Letria-Submissions': known.version } : {}) },
+      body: action ? JSON.stringify(action) : undefined,
+      credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+    });
+    // The server answered; a large school on a slow connection may take longer to arrive.
+    clearTimeout(timer); timer = setTimeout(() => controller.abort(), timeoutMs * 3);
+    // A proxy error or a Wi-Fi sign-in page is HTML, not a reply from the platform.
+    if (!response.headers.get('content-type')?.includes('json')) throw new ApiClientError(CONNECTION_MESSAGE, 'OFFLINE', response.status);
+    result = await response.json() as ApiResult;
+  } catch (error) {
+    throw error instanceof ApiClientError ? error : new ApiClientError(CONNECTION_MESSAGE, 'OFFLINE');
+  } finally { clearTimeout(timer); }
+  if (!response.ok || !result.ok) throw new ApiClientError(result.error || 'Não foi possível salvar. Tente novamente.', result.code, response.status);
+  if (result.data) {
+    const { submissionsSince, submissionsVersion, ...data } = result.data;
+    // The same list is kept when nothing is new, so that panels have nothing to recalculate.
+    if (submissionsSince && submissionsSince === known?.version) data.submissions = data.submissions.length ? [...data.submissions, ...known.submissions] : known.submissions;
+    panelCopy = submissionsVersion ? { version: submissionsVersion, submissions: data.submissions } : undefined;
+    result.data = data;
+  }
   return result;
 }

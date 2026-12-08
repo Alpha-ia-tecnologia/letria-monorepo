@@ -1,7 +1,7 @@
 import { withDatabase } from "@/lib/server/database";
 import { env } from 'cloudflare:workers';
-import { getAuth, rateLimit } from '@/lib/server/platform';
-import { ApiError, encoder, ensureSameOrigin, errorResponse, hex, jsonResponse, valueString } from '@/lib/server/security';
+import { demoAiAllowed, getAuth, rateLimit } from '@/lib/server/platform';
+import { ApiError, encoder, ensureSameOrigin, errorResponse, hex, jsonResponse, reportOutage, valueString } from '@/lib/server/security';
 import { readBounded } from '@/lib/server/storage';
 import { checkedSpeechStream } from '@/lib/server/speech-stream';
 import { voiceServiceUrl } from '@/lib/server/voice-url';
@@ -223,6 +223,8 @@ async function handlePOST(request: Request) {
     const stream = body.stream === true && selected === 'qwen';
     const local = selected === 'kokoro' || selected === 'qwen' ? localVoiceConfig(settings, selected) : null;
     await rateLimit(request, 'speech', auth.userId, 60);
+    if (selected === 'openai' && !await demoAiAllowed(request, auth, 'speech')) throw unavailable();
+    let status: number | undefined;
     try {
       request.signal.throwIfAborted();
       const voice = settings.OPENAI_TTS_VOICE && voices.has(settings.OPENAI_TTS_VOICE) ? settings.OPENAI_TTS_VOICE : 'marin';
@@ -240,6 +242,7 @@ async function handlePOST(request: Request) {
           : { model: 'gpt-4o-mini-tts', voice, input: text, instructions: styledInstructions(profile, pace), response_format: 'mp3' }),
         signal,
       });
+      status = response.status;
       const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
       if (stream && response.ok && mime === 'application/x-ndjson' && response.body) {
         return new Response(checkedSpeechStream(response.body, signal), { headers: {
@@ -261,6 +264,7 @@ async function handlePOST(request: Request) {
       } });
     } catch (error) {
       if (error instanceof ApiError && ['VOICE_BUSY', 'VOICE_CANCELLED'].includes(error.code)) throw error;
+      if (!request.signal.aborted) reportOutage('voice ' + selected, error, status);
       throw unavailable();
     }
   } catch (error) { return speechErrorResponse(error); }

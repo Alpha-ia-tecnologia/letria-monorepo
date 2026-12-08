@@ -18,6 +18,18 @@
 .playful-game .game-top > .activity-fullscreen-button { flex-shrink: 0; }
 .high-contrast .playful-game .question-content > .eyebrow { color: #fff; }
 
+/* On low screens (school tablets and notebooks) the answers come before the decoration. */
+@media (max-height: 860px) and (min-width: 761px) {
+  .game-wrap.playful-game:not(.activity-fullscreen) { max-width: 1040px; }
+  .playful-game:not(.activity-fullscreen) :is(.game-scene, .game-environment) { display: none; }
+  .playful-game:not(.activity-fullscreen) .question-card { padding: 22px 28px 20px; }
+  .playful-game:not(.activity-fullscreen) .question-stimulus { margin: 14px auto; padding: 12px 18px; }
+  .playful-game:not(.activity-fullscreen) .question-visual { margin: 8px; font-size: 3rem; }
+  .playful-game:not(.activity-fullscreen) .answer-options { margin-top: 16px; gap: 14px; }
+  .playful-game:not(.activity-fullscreen) .answer-option { min-height: 74px; padding-block: 12px; }
+  .playful-game:not(.activity-fullscreen) .feedback { scroll-margin-bottom: 110px; }
+  .playful-game:not(.activity-fullscreen) .game-footer { position: sticky; bottom: 0; z-index: 2; margin-inline: -8px; padding: 10px 8px; background: #fffaf0; }
+}
 .game-wrap.playful-game.activity-fullscreen {
   --game-stage-width: 1180px;
   max-width: none;

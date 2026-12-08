@@ -10,7 +10,11 @@ export interface TeacherNote { id: string; studentId: string; text: string; type
 export interface PlatformNotification { id: string; title: string; text: string; read: boolean; createdAt: string }
 export interface CustomActivity { id: string; title: string; description: string; worldId: number; skill: string; type: "choice" | "order" | "multi" | "match"; durationMinutes: number; xp: number; questions: { id: string; type: "choice" | "order" | "multi" | "match"; prompt: string; stimulus?: string; options: string[]; matches?: string[]; answer: string | string[]; explanation: string; audioText?: string; visual?: string }[]; status: "draft" | "published"; version: number; createdAt: string }
 export interface AudioRecording { id: string; studentId: string; activityId: string; createdAt: string; size: number; mimeType: string }
-export interface PlatformData { session: PlatformSession; staff: StaffMember[]; classrooms: Classroom[]; students: Student[]; submissions: Submission[]; assignments: Assignment[]; notes: TeacherNote[]; notifications: PlatformNotification[]; customActivities: CustomActivity[]; recordings: AudioRecording[]; settings: { sound: boolean; reducedMotion: boolean; fontScale: number }; serverTime: string }
+export interface PlatformData { session: PlatformSession; staff: StaffMember[]; classrooms: Classroom[]; students: Student[]; submissions: Submission[]; assignments: Assignment[]; notes: TeacherNote[]; notifications: PlatformNotification[]; customActivities: CustomActivity[]; recordings: AudioRecording[]; settings: { sound: boolean; reducedMotion: boolean; fontScale: number }; serverTime: string;
+  /** Mark of the answers in this copy; sent back so the next reply brings only newer ones. */
+  submissionsVersion?: string;
+  /** Present when "submissions" holds only what came after that mark. */
+  submissionsSince?: string }
 export type PlatformAction =
   | { action: "switchRole"; role: Role }
   | { action: "register"; name: string; email: string; password: string; institutionName: string }
