@@ -20,7 +20,7 @@ test("real HTTP: durable SQL, school workflow, private R2, access control, idemp
   const draft = await request({ action: "saveActivity", activity: { title: "Atividade HTTP", worldId: 1, questions: [{ id: "q1", type: "choice", prompt: "A primeira letra de AMOR é?", options: ["A", "B"], answer: "A", explanation: "AMOR começa com A." }] } });
   const activity = draft.data.customActivities.find((a) => a.title === "Atividade HTTP");
   await request({ action: "publishActivity", id: activity.id });
-  await request({ action: "assignActivity", classroomId: classroom.id, activityId: activity.id, dueDate: "2026-12-31" });
+  await request({ action: "assignActivity", classroomId: classroom.id, activityId: activity.id, dueDate: "2099-12-31" });
   await request({ action: "addNote", studentId: student.id, text: "Observação fictícia de teste HTTP.", type: "intervention" });
   const logged = await request({ action: "studentLogin", code: created.accessCode }); assert.equal(logged.data.students.length, 1); assert.equal(logged.data.students[0].id, student.id); assert.equal(logged.data.assignments.length, 1);
   const body = { action: "submit", activityId: activity.id, activityVersion: 1, submissionId: crypto.randomUUID(), answers: { q1: "A" }, durationSeconds: 12 };
@@ -157,7 +157,7 @@ test("real HTTP: expanded teacher bank assigns multi-select and pairs and record
       ["Acender a lanterna", "Regar a terra", "Colorir o desenho"],
     ] },
   ];
-  for (const mission of missions) await request({ action: "assignActivity", classroomId, activityId: mission.id, dueDate: "2026-12-31" });
+  for (const mission of missions) await request({ action: "assignActivity", classroomId, activityId: mission.id, dueDate: "2099-12-31" });
   const learner = await request({ action: "switchRole", role: "student" });
   for (const mission of missions) {
     assert.ok(learner.data.assignments.some(assignment => assignment.activityId === mission.id));

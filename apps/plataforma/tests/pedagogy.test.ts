@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { activities, diagnosticQuestions, worlds } from "../lib/content";
+import { activityCatalog } from "../lib/activity-catalog";
 import {
   canStartActivity, completeActivity, createInitialProgress, deriveStudentProgress,
   evaluateAnswer, getDiagnosticResult, getRecommendation, getSummary,
@@ -189,4 +190,13 @@ test("RF resumo: diagnóstico não distorce desempenho das missões e progresso 
   assert.equal(summary.accuracy, 0);
   assert.equal(summary.completedActivities, 0);
   assert.equal(getRecommendation(createInitialProgress()).kind, "start");
+});
+test('activities from the bank and from the teacher count as practice without opening worlds', () => {
+  const day = (date: string, activityId: string) => ({ activityId, answers: {}, completedAt: `${date}T15:00:00.000Z`, xpEarned: 0 });
+  const bank = activityCatalog.filter(item => !activities.some(own => own.id === item.id)).slice(0, 2);
+  const progress = deriveStudentProgress([day('2026-09-14', bank[0].id), day('2026-09-15', bank[1].id), day('2026-09-16', 'atividade-do-professor'), day('2026-09-16', bank[0].id)]);
+  const summary = getSummary(progress);
+  assert.equal(summary.streak, 3);
+  assert.equal(summary.completedActivities, 3);
+  assert.deepEqual(progress.unlockedWorldIds, [1]); assert.equal(progress.attempts.length, 0); assert.deepEqual(progress.rewardedActivityIds, []);
 });

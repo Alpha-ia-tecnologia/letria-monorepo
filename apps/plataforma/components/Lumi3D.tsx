@@ -145,7 +145,7 @@ export default function Lumi3D({ mood, getMouthLevel, reducedMotion = false, cla
     <div className="lumi-3d-viewport" ref={viewport}>
       <div className="lumi-3d-backdrop" aria-hidden="true" />
       <canvas ref={canvas} className="lumi-3d-canvas" aria-hidden="true" />
-      {status !== 'ready' && <img className="lumi-3d-fallback" src="/art/lumi-explorer.png" alt="Lumi, a corujinha exploradora lilás com um lenço amarelo, em uma imagem estática" width={1254} height={1254} />}
+      {status !== 'ready' && <img className="lumi-3d-fallback" src="/art/lumi-explorer.webp" alt="Lumi, a corujinha exploradora lilás com um lenço amarelo, em uma imagem estática" width={1254} height={1254} />}
       {status === 'ready' && <button type="button" className="lumi-3d-interaction" aria-label="Interagir com Lumi em 3D: toque ou pressione Enter para acenar; arraste ou use as setas esquerda e direita para girar" onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer} onKeyDown={turnWithKeyboard} onClick={event => {
         if (event.detail > 0 && suppressClick.current) { suppressClick.current = false; return; }
         greet();

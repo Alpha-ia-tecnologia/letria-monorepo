@@ -180,13 +180,17 @@ test("teachers can only read and mutate their assigned classrooms; admin can tra
   const studentBData = await action(admin, { action: "createStudent", name: "Aluno do Beto", classroomId: classB });
   const studentB = studentBData.data.students.find((s) => s.name === "Aluno do Beto").id;
   await action(admin, { action: "createStudent", name: "Aluno sem vínculo", classroomId: unassigned });
-  for (const studentId of [studentA, studentB]) {
-    await action(admin, { action: "submit", studentId, submissionId: crypto.randomUUID(), activityId: activities[0].id, answers: answerAll(activities[0]), durationSeconds: 20 });
+  const familyB = await action(admin, { action: "createUser", name: "Família do Beto", email: "familia-b@example.test", password: "Senha-da-familia", role: "guardian", studentId: studentB });
+  assert.equal(familyB.ok, true);
+  const guardianB = await action("", { action: "login", email: "familia-b@example.test", password: "Senha-da-familia" });
+  for (const [studentId, code] of [[studentA, studentAData.accessCode], [studentB, studentBData.accessCode]]) {
+    const child = await action("", { action: "studentLogin", code });
+    await action(child.cookie, { action: "submit", studentId, submissionId: crypto.randomUUID(), activityId: activities[0].id, answers: answerAll(activities[0]), durationSeconds: 20 });
     await action(admin, { action: "addNote", studentId, text: "Orientação privada para " + studentId, type: "intervention" });
   }
-  const assignedB = await action(admin, { action: "assignActivity", classroomId: classB, activityId: activities[0].id, dueDate: "2026-12-31" });
+  const assignedB = await action(admin, { action: "assignActivity", classroomId: classB, activityId: activities[0].id, dueDate: "2099-12-31" });
   const assignmentB = assignedB.data.assignments.find((a) => a.classroomId === classB).id, noteB = assignedB.data.notes.find((n) => n.studentId === studentB).id;
-  await action(admin, { action: "setConsent", studentId: studentB, consent: true });
+  await action(guardianB.cookie, { action: "setConsent", studentId: studentB, consent: true });
   const form = new FormData(), bytes = new Uint8Array(64); bytes.set([0x1a,0x45,0xdf,0xa3]);
   form.set("file", new File([bytes], "private.webm", { type: "audio/webm" })); form.set("studentId", studentB); form.set("activityId", activities[0].id);
   const saved = await upload(new Request("https://letria.test/api/audio", { method: "POST", headers: { cookie: admin, Origin: "https://letria.test" }, body: form }));
@@ -207,7 +211,7 @@ test("teachers can only read and mutate their assigned classrooms; admin can tra
     { action: "deleteClassroom", id: classB },
     { action: "addNote", studentId: studentB, text: "Invasão" },
     { action: "deleteNote", id: noteB },
-    { action: "assignActivity", classroomId: classB, activityId: activities[0].id, dueDate: "2026-12-31" },
+    { action: "assignActivity", classroomId: classB, activityId: activities[0].id, dueDate: "2099-12-31" },
     { action: "deleteAssignment", id: assignmentB },
     { action: "deleteRecording", id: recordingId },
     { action: "submit", studentId: studentB, submissionId: crypto.randomUUID(), activityId: activities[0].id, answers: answerAll(activities[0]), durationSeconds: 20 }
@@ -641,7 +645,7 @@ test("expanded teacher bank can be assigned and delivered to its classroom", asy
   const teacher = await action(session.cookie, { action: "switchRole", role: "teacher" });
   const classroomId = teacher.data.students.find(student => student.id === session.data.session.studentId).classroomId;
   for (const activity of supplementalActivities) {
-    const assigned = await action(session.cookie, { action: "assignActivity", classroomId, activityId: activity.id, dueDate: "2026-12-31" });
+    const assigned = await action(session.cookie, { action: "assignActivity", classroomId, activityId: activity.id, dueDate: "2099-12-31" });
     assert.ok(assigned.data.assignments.some(item => item.activityId === activity.id && item.classroomId === classroomId));
   }
   const learner = await action(session.cookie, { action: "switchRole", role: "student" });
@@ -699,7 +703,7 @@ test("teachers can copy, publish and assign new mechanics with answer keys and m
   assert.equal(custom.questions[0].audioText, questions[0].audioText);
   assert.equal(custom.questions[0].visual, questions[0].visual);
   await action(session.cookie, { action: "publishActivity", id: custom.id });
-  await action(session.cookie, { action: "assignActivity", classroomId: teacher.data.classrooms[0].id, activityId: custom.id, dueDate: "2026-12-31" });
+  await action(session.cookie, { action: "assignActivity", classroomId: teacher.data.classrooms[0].id, activityId: custom.id, dueDate: "2099-12-31" });
   await action(session.cookie, { action: "switchRole", role: "student" });
   const played = await action(session.cookie, { action: "submit", submissionId: crypto.randomUUID(), activityId: custom.id, answers: answerAll(custom), durationSeconds: 25 });
   assert.equal(played.submission.score, 100);
@@ -1691,15 +1695,15 @@ test('publishing and assigning queue only educational narration after teacher an
   });
   await action(session.cookie, { action: 'switchRole', role: 'student' });
   await action(session.cookie, { action: 'publishActivity', id }, 403);
-  await action(session.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2026-12-31' }, 403);
+  await action(session.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2099-12-31' }, 403);
   await action(other.cookie, { action: 'publishActivity', id }, 404);
-  await action(other.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2026-12-31' }, 404);
+  await action(other.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2099-12-31' }, 404);
   assert.equal(requests.length, 0);
   await action(session.cookie, { action: 'switchRole', role: 'teacher' });
   const published = await action(session.cookie, { action: 'publishActivity', id });
   assert.equal(published.voicePreparation, 'queued');
   assert.equal(requests.length, 1);
-  const assigned = await action(session.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2026-12-31' });
+  const assigned = await action(session.cookie, { action: 'assignActivity', classroomId, activityId: id, dueDate: '2099-12-31' });
   assert.equal(assigned.voicePreparation, 'queued');
   assert.equal(requests.length, 2);
   for (const { url, options, body } of requests) {
@@ -1728,7 +1732,7 @@ test('voice preparation outage never rolls back an authorized publication or ass
   assert.equal(published.voicePreparation, 'unavailable');
   assert.equal((await databaseFirst('SELECT status FROM activities WHERE id=?', id)).status, 'published');
   assert.equal(Number((await databaseFirst('SELECT COUNT(*) AS count FROM activity_versions WHERE activity_id=?', id)).count), 1);
-  const assigned = await action(session.cookie, { action: 'assignActivity', classroomId: teacher.data.classrooms[0].id, activityId: id, dueDate: '2026-12-31' });
+  const assigned = await action(session.cookie, { action: 'assignActivity', classroomId: teacher.data.classrooms[0].id, activityId: id, dueDate: '2099-12-31' });
   assert.equal(assigned.voicePreparation, 'unavailable');
   assert.equal(Number((await databaseFirst('SELECT COUNT(*) AS count FROM assignments WHERE activity_id=?', id)).count), 1);
   assert.equal(calls, 2);
@@ -1828,4 +1832,208 @@ test('Easypanel private Qwen origin serves speech and queues prepared content on
     assert.equal(await queuePreparedSpeech(items, globalThis.__letriaTestEnv), 'unavailable');
   }
   assert.equal(requests.length, 3);
+});
+
+// Regressões encontradas na análise de dezembro de 2026.
+async function realSchool(name = "Escola") {
+  const slug = crypto.randomUUID().slice(0, 8), password = "Senha-segura-2026";
+  const admin = (await action("", { action: "register", name: "Gestão", email: `gestao-${slug}@example.test`, password, institutionName: name })).cookie;
+  const teacher = async (label) => {
+    const email = `${label}-${slug}@example.test`;
+    const created = await action(admin, { action: "createUser", name: label, email, password, role: "teacher" });
+    return { id: created.data.staff.find(person => person.email === email).id, cookie: (await action("", { action: "login", email, password })).cookie };
+  };
+  const classroom = async (label, teacherUserId) => (await action(admin, { action: "createClassroom", name: label, grade: "1º ano", teacherUserId })).data.classrooms.find(item => item.name === label).id;
+  const student = async (label, classroomId) => {
+    const created = await action(admin, { action: "createStudent", name: label, classroomId });
+    return { id: created.data.students.find(item => item.name === label).id, code: created.accessCode, cookie: (await action("", { action: "studentLogin", code: created.accessCode })).cookie };
+  };
+  const guardian = async (label, studentId) => {
+    const email = `${label}-${slug}@example.test`;
+    await action(admin, { action: "createUser", name: label, email, password, role: "guardian", studentId });
+    return { cookie: (await action("", { action: "login", email, password })).cookie };
+  };
+  return { admin, teacher, classroom, student, guardian, password };
+}
+async function reload(cookie) { const response = await GET(new Request("https://letria.test/api/platform", { headers: { cookie } })); const body = await response.json(); assert.equal(response.status, 200, JSON.stringify(body)); return body.data; }
+
+test("a whole class signs in with correct codes from the same school network", async () => {
+  const school = await realSchool(), classroomId = await school.classroom("1º A"), codes = [];
+  for (let index = 0; index < 35; index++) codes.push((await action(school.admin, { action: "createStudent", name: "Aluno " + index, classroomId })).accessCode);
+  for (const code of codes) assert.equal((await action("", { action: "studentLogin", code })).data.session.role, "student");
+});
+test("guessing student codes is still blocked after many wrong codes from one network", async () => {
+  const school = await realSchool(), created = await action(school.admin, { action: "createStudent", name: "Aluna" });
+  for (let attempt = 0; attempt < 299; attempt++) await action("", { action: "studentLogin", code: "B" + String(attempt).padStart(11, "0") }, 401);
+  assert.equal((await action("", { action: "studentLogin", code: created.accessCode })).data.session.role, "student");
+  await action("", { action: "studentLogin", code: "CCCCCCCCCCCC" }, 401);
+  await action("", { action: "studentLogin", code: "DDDDDDDDDDDD" }, 429);
+});
+test("a school secretary can register several classes in one sitting", async () => {
+  const school = await realSchool();
+  for (let index = 0; index < 200; index++) await action(school.admin, { action: "saveSettings", sound: index % 2 === 0 });
+});
+test("a family guidance note never reaches the child and keeps reaching the family", async () => {
+  const school = await realSchool(), teacher = await school.teacher("ana"), classroomId = await school.classroom("1º A", teacher.id);
+  const child = await school.student("Alice", classroomId), family = await school.guardian("familia", child.id);
+  await action(teacher.cookie, { action: "addNote", studentId: child.id, text: "Conversem com ela sobre a separação.", type: "intervention" });
+  assert.equal(JSON.stringify(await reload(child.cookie)).includes("separação"), false);
+  assert.equal((await reload(child.cookie)).notifications.length, 0);
+  const seen = await reload(family.cookie);
+  assert.equal(seen.notifications.filter(item => item.text.includes("separação")).length, 1);
+  assert.equal(seen.notes.length, 1);
+});
+test("a class mission is announced only to its own class, families and teacher", async () => {
+  const school = await realSchool(), ana = await school.teacher("ana"), beto = await school.teacher("beto");
+  const classA = await school.classroom("1º A", ana.id), classB = await school.classroom("2º B", beto.id);
+  const childA = await school.student("Alice", classA), childB = await school.student("Bento", classB);
+  const familyA = await school.guardian("familia-a", childA.id), familyB = await school.guardian("familia-b", childB.id);
+  await action(ana.cookie, { action: "assignActivity", classroomId: classA, activityId: activities[0].id, dueDate: "2099-12-31" });
+  const missions = async cookie => (await reload(cookie)).notifications.filter(item => item.title === "Nova missão da turma").length;
+  for (const cookie of [childA.cookie, familyA.cookie, ana.cookie, school.admin]) assert.equal(await missions(cookie), 1);
+  for (const cookie of [childB.cookie, familyB.cookie, beto.cookie]) assert.equal(await missions(cookie), 0);
+});
+test("reading notices affects only the person who read them", async () => {
+  const school = await realSchool(), ana = await school.teacher("ana"), classroomId = await school.classroom("1º A", ana.id);
+  const first = await school.student("Alice", classroomId), second = await school.student("Bento", classroomId);
+  await action(ana.cookie, { action: "assignActivity", classroomId, activityId: activities[0].id, dueDate: "2099-12-31" });
+  const unread = async cookie => (await reload(cookie)).notifications.filter(item => !item.read).length;
+  const read = await action(first.cookie, { action: "readNotifications" });
+  assert.equal(read.data.notifications.filter(item => !item.read).length, 0);
+  assert.equal(await unread(first.cookie), 0);
+  for (const cookie of [second.cookie, ana.cookie, school.admin]) assert.equal(await unread(cookie), 1);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await action(ana.cookie, { action: "assignActivity", classroomId, activityId: activities[1].id, dueDate: "2099-12-31" });
+  assert.equal(await unread(first.cookie), 1);
+});
+test("a password with surrounding spaces works at sign in exactly as registered", async () => {
+  await action("", { action: "register", name: "Gestão", email: "espacos@example.test", password: " Senha-com-espacos ", institutionName: "Escola" });
+  await action("", { action: "login", email: "espacos@example.test", password: " Senha-com-espacos " });
+  await action("", { action: "login", email: "espacos@example.test", password: "Senha-com-espacos" }, 401);
+});
+test("only the family turns the voice authorization on; the school can only turn it off", async () => {
+  const school = await realSchool(), child = await school.student("Alice"), family = await school.guardian("familia", child.id);
+  await action(school.admin, { action: "setConsent", studentId: child.id, consent: true }, 403);
+  await action(family.cookie, { action: "setConsent", studentId: child.id, consent: true });
+  const revoked = await action(school.admin, { action: "setConsent", studentId: child.id, consent: false });
+  assert.equal(revoked.data.students[0].consentAudio, false);
+  await action(school.admin, { action: "setConsent", studentId: child.id, consent: true }, 403);
+});
+test("only the student submits answers; staff and family cannot answer in their place", async () => {
+  const school = await realSchool(), ana = await school.teacher("ana"), classroomId = await school.classroom("1º A", ana.id);
+  const child = await school.student("Alice", classroomId), family = await school.guardian("familia", child.id);
+  const payload = () => ({ action: "submit", studentId: child.id, submissionId: crypto.randomUUID(), activityId: activities[0].id, answers: answerAll(activities[0]), durationSeconds: 20 });
+  for (const cookie of [school.admin, ana.cookie, family.cookie]) await action(cookie, payload(), 403);
+  assert.equal((await action(child.cookie, payload())).submission.score, 100);
+});
+test("a mission cannot be created already overdue", async () => {
+  const school = await realSchool(), classroomId = await school.classroom("1º A");
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  await action(school.admin, { action: "assignActivity", classroomId, activityId: activities[0].id, dueDate: "2020-01-01" }, 400);
+  await action(school.admin, { action: "assignActivity", classroomId, activityId: activities[0].id, dueDate: today });
+});
+const fromNetwork = (request, ip) => { const copy = new Request(request); copy.headers.set("CF-Connecting-IP", ip); return copy; };
+test("anonymous demonstrations share one paid narration allowance per network", async t => {
+  Object.assign(globalThis.__letriaTestEnv, { OPENAI_API_KEY: "fake-speech-key", DEMO_AI_DAILY_LIMIT: "1000" });
+  t.after(() => { delete globalThis.__letriaTestEnv.OPENAI_API_KEY; delete globalThis.__letriaTestEnv.DEMO_AI_DAILY_LIMIT; });
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return speechResponse(); });
+  for (let visit = 0; visit < 3; visit++) {
+    const { cookie } = await start();
+    for (let index = 0; index < 20; index++) assert.equal((await synthesize(speechRequest(cookie, { text: "A" }))).status, 200);
+  }
+  const another = await start(), refused = await synthesize(speechRequest(another.cookie, { text: "A" }));
+  assert.equal(refused.status, 503); assert.equal((await refused.json()).code, "VOICE_UNAVAILABLE");
+  assert.equal(calls, 60);
+  assert.equal((await synthesize(fromNetwork(speechRequest(another.cookie, { text: "A" }), "203.0.113.50"))).status, 200);
+  const school = await realSchool();
+  assert.equal((await synthesize(speechRequest(school.admin, { text: "A" }))).status, 200);
+});
+test("all demonstrations together stop spending paid AI at the daily ceiling, schools do not", async t => {
+  configureDeepSeek(t, { OPENAI_API_KEY: "fake-speech-key", TTS_PROVIDER: "openai", DEMO_AI_DAILY_LIMIT: "3" });
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => { urls.push(String(url)); return String(url).includes("deepseek") ? deepSeekResponse() : speechResponse(); });
+  for (let visitor = 0; visitor < 5; visitor++) {
+    const { cookie } = await start(), ip = "198.51.100." + visitor;
+    const reply = await (await askTutor(fromNetwork(tutorRequest(cookie, { message: "Como formar uma palavra?" }), ip))).json();
+    assert.equal(reply.provider, visitor < 3 ? "deepseek" : "local"); assert.ok(reply.reply.length > 10);
+    assert.equal((await synthesize(fromNetwork(speechRequest(cookie, { text: "A" }), ip))).status, visitor < 3 ? 200 : 503);
+  }
+  assert.equal(urls.length, 6);
+  const school = await realSchool();
+  assert.equal((await (await askTutor(tutorRequest(school.admin, { message: "Como formar uma palavra?" }))).json()).provider, "deepseek");
+  assert.equal((await synthesize(speechRequest(school.admin, { text: "A" }))).status, 200);
+});
+test("the paid AI of demonstrations can be switched off entirely", async t => {
+  configureDeepSeek(t, { DEMO_AI_DAILY_LIMIT: "0" });
+  const provider = t.mock.method(globalThis, "fetch", async () => deepSeekResponse());
+  const { cookie } = await start();
+  assert.equal((await (await askTutor(tutorRequest(cookie, { message: "Como formar uma palavra?" }))).json()).provider, "local");
+  assert.equal(provider.mock.callCount(), 0);
+});
+test("the demonstration ceiling also covers Claude and its fallback", async t => {
+  configureClaude(t, { DEMO_AI_DAILY_LIMIT: "0" }); t.after(() => { delete globalThis.__letriaTestEnv.DEMO_AI_DAILY_LIMIT; });
+  const provider = t.mock.method(globalThis, "fetch", async () => deepSeekResponse());
+  const { cookie } = await start();
+  assert.equal((await (await askTutor(tutorRequest(cookie, { message: "Como formar uma palavra?" }))).json()).provider, "local");
+  assert.equal(provider.mock.callCount(), 0);
+});
+test("a Claude outage is reported even when the fallback answers", async t => {
+  configureClaude(t);
+  const school = await realSchool(), logged = t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async url => String(url).includes("anthropic") ? Response.json({ type: "error", error: { type: "billing_error", message: "private-provider-error" } }, { status: 402 }) : deepSeekResponse());
+  assert.equal((await (await askTutor(tutorRequest(school.admin, { message: "Mensagem da criança" }))).json()).provider, "deepseek");
+  const output = logged.mock.calls.map(call => call.arguments.join(" "));
+  assert.equal(output.length, 1);
+  assert.match(output[0], /anthropic.*402/);
+  assert.doesNotMatch(output.join(), /private-|fake-|criança/);
+});
+test("AI and voice outages are reported to the server log without private details", async t => {
+  configureDeepSeek(t, { OPENAI_API_KEY: "fake-speech-key", TTS_PROVIDER: "openai" });
+  const school = await realSchool(), logged = t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async () => new Response("private-provider-error", { status: 402 }));
+  await askTutor(tutorRequest(school.admin, { message: "Mensagem da criança" }));
+  await synthesize(speechRequest(school.admin, { text: "Narração da criança" }));
+  const output = logged.mock.calls.map(call => call.arguments.join(" "));
+  assert.equal(output.length, 2);
+  assert.match(output[0], /deepseek.*402/); assert.match(output[1], /openai.*402/);
+  assert.doesNotMatch(output.join(), /private-|fake-|criança/);
+});
+
+async function panel(cookie, known, body) {
+  const headers = { cookie, ...(known ? { "X-Letria-Submissions": known } : {}), ...(body ? { "Content-Type": "application/json", Origin: "https://letria.test" } : {}) };
+  const response = body ? await POST(new Request("https://letria.test/api/platform", { method: "POST", headers, body: JSON.stringify(body) })) : await GET(new Request("https://letria.test/api/platform", { headers }));
+  const result = await response.json(); assert.equal(response.status, 200, JSON.stringify(result)); return result.data;
+}
+const answerFirst = (cookie) => action(cookie, { action: "submit", submissionId: crypto.randomUUID(), activityId: activities[0].id, answers: answerAll(activities[0]), durationSeconds: 20 });
+test("each click brings only the answers the panel does not have yet", async () => {
+  const school = await realSchool(), ana = await school.teacher("ana"), classroomId = await school.classroom("1º A", ana.id);
+  const bia = await school.student("Bia", classroomId), caio = await school.student("Caio", classroomId);
+  await answerFirst(bia.cookie);
+  const first = await panel(ana.cookie);
+  assert.equal(first.submissions.length, 1); assert.equal(first.submissionsSince, undefined); assert.ok(first.submissionsVersion);
+  const idle = await panel(ana.cookie, first.submissionsVersion, { action: "addNote", studentId: bia.id, text: "Leu sozinha.", type: "observation" });
+  assert.deepEqual(idle.submissions, []); assert.equal(idle.submissionsSince, first.submissionsVersion); assert.equal(idle.submissionsVersion, first.submissionsVersion);
+  await answerFirst(caio.cookie);
+  const next = await panel(ana.cookie, first.submissionsVersion);
+  assert.deepEqual(next.submissions.map(item => item.studentId), [caio.id]); assert.equal(next.submissionsSince, first.submissionsVersion);
+  assert.notEqual(next.submissionsVersion, first.submissionsVersion);
+});
+test("the full list returns whenever the panel copy no longer matches", async () => {
+  const school = await realSchool(), ana = await school.teacher("ana"), beto = await school.teacher("beto"), classroomId = await school.classroom("1º A", ana.id), other = await school.classroom("1º B", beto.id);
+  const bia = await school.student("Bia", classroomId), caio = await school.student("Caio", classroomId), davi = await school.student("Davi", other);
+  for (const child of [bia, caio, davi]) await answerFirst(child.cookie);
+  const mine = await panel(ana.cookie);
+  // Another account, or made-up marks, never turn into a partial answer.
+  for (const known of [(await panel(beto.cookie)).submissionsVersion, "lixo", "2.2026-01-01T00:00:00.000Z.x", "x".repeat(5000)]) {
+    const full = await panel(ana.cookie, known); assert.equal(full.submissions.length, 2); assert.equal(full.submissionsSince, undefined);
+  }
+  // An answer recorded with an earlier time (a slow save finishing late) must not be skipped.
+  const late = await answerFirst(bia.cookie);
+  await databaseFirst("UPDATE submissions SET completed_at='2026-01-01T00:00:00.000Z' WHERE id=? RETURNING id", late.submission.id);
+  const caught = await panel(ana.cookie, mine.submissionsVersion); assert.equal(caught.submissions.length, 3); assert.equal(caught.submissionsSince, undefined);
+  await action(school.admin, { action: "updateStudent", id: davi.id, name: "Davi", classroomId });
+  const moved = await panel(ana.cookie, mine.submissionsVersion); assert.equal(moved.submissions.length, 4); assert.equal(moved.submissionsSince, undefined);
+  await action(school.admin, { action: "deleteStudent", id: caio.id });
+  const removed = await panel(ana.cookie, moved.submissionsVersion); assert.deepEqual(new Set(removed.submissions.map(item => item.studentId)), new Set([bia.id, davi.id])); assert.equal(removed.submissionsSince, undefined);
 });

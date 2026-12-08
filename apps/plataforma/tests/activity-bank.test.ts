@@ -85,7 +85,7 @@ test('computational bank missions use their own island environment', () => {
   const logic = supplementalActivities.filter(activity => activity.area === 'logic');
   for (const activity of logic) {
     assert.equal(getActivityTheme(activity).name, 'Ilha da Lógica');
-    assert.equal(getActivityTheme(activity).image, '/art/ecosystem-logic.png');
+    assert.equal(getActivityTheme(activity).image, '/art/ecosystem-logic.webp');
   }
   for (const activity of activities) assert.equal(getActivityTheme(activity).id, activity.worldId);
 });

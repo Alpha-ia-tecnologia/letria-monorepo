@@ -20,7 +20,7 @@
 .computational-lab .logic-count svg { color: #73a43e; }
 .computational-lab .logic-progress { height: 11px; border: 2px solid #fff; background: #dceced; border-radius: 20px; overflow: hidden; margin-bottom: 26px; }
 .computational-lab .logic-progress > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #59bcad, #9cd967); transition: width .35s; }
-.computational-lab .logic-hero { position: relative; overflow: hidden; min-height: 303px; padding: 36px; border: 3px solid #fff; border-radius: 32px; background: linear-gradient(90deg, #d2faf2 0%, #d2faf2f2 38%, #d2faf242 70%), url('/art/ecosystem-logic.png') right center / auto 135% no-repeat, #c8f3ed; box-shadow: 0 6px 0 #c3e2dc, 0 10px 22px #255c6710; }
+.computational-lab .logic-hero { position: relative; overflow: hidden; min-height: 303px; padding: 36px; border: 3px solid #fff; border-radius: 32px; background: linear-gradient(90deg, #d2faf2 0%, #d2faf2f2 38%, #d2faf242 70%), url('/art/ecosystem-logic.webp') right center / auto 135% no-repeat, #c8f3ed; box-shadow: 0 6px 0 #c3e2dc, 0 10px 22px #255c6710; }
 .computational-lab .logic-hero > div { max-width: 66%; position: relative; }
 .computational-lab .logic-kicker { display: flex; align-items: center; gap: 7px; color: #437e74; font-size: .74rem; font-weight: 900; letter-spacing: .075em; }
 .computational-lab .logic-hero h1 { font-size: clamp(2rem, 3.4vw, 3.1rem); line-height: 1.13; margin: 16px 0 15px; }

@@ -1,22 +1,27 @@
 import { withDatabase } from "@/lib/server/database";
 import { env } from 'cloudflare:workers';
+import { APIError } from '@anthropic-ai/sdk';
 import { diagnosticQuestions, type Activity } from '@/lib/content';
 import { preparedTutorReply } from '@/lib/speech-content';
 import { localTutorReply, type TutorContext, type TutorMessage } from '@/lib/tutor';
-import { fetchActivity, getAuth, rateLimit } from '@/lib/server/platform';
-import { ApiError, ensureSameOrigin, errorResponse, jsonResponse, valueString } from '@/lib/server/security';
+import { demoAiAllowed, fetchActivity, getAuth, rateLimit } from '@/lib/server/platform';
+import { ApiError, ensureSameOrigin, errorResponse, jsonResponse, reportOutage, valueString } from '@/lib/server/security';
 import { readBounded } from '@/lib/server/storage';
 import { anthropicTutorReply, selectTutorProvider, selectTutorProviders, tutorProviderRequest, tutorProviderReply, readTutorProviderResponse, type RemoteTutorConfiguration, type TutorEnvironment } from '@/lib/server/tutor-provider';
 
 export const dynamic = 'force-dynamic';
 const config = () => selectTutorProvider(env as unknown as TutorEnvironment);
-async function askProvider(configuration: RemoteTutorConfiguration, message: string, history: TutorMessage[], context: TutorContext, signal: AbortSignal): Promise<string | 'refused' | null> {
-  if (configuration.provider === 'anthropic') return anthropicTutorReply(configuration, message, history, context, signal);
+async function askProvider(configuration: RemoteTutorConfiguration, message: string, history: TutorMessage[], context: TutorContext, signal: AbortSignal, outcome: { status?: number }): Promise<string | 'refused' | null> {
+  if (configuration.provider === 'anthropic') {
+    try { return await anthropicTutorReply(configuration, message, history, context, signal); }
+    catch (error) { if (error instanceof APIError) outcome.status = error.status; throw error; }
+  }
   const providerRequest = tutorProviderRequest(configuration, message, history, context);
   const response = await fetch(providerRequest.url, {
     method: 'POST', headers: { Authorization: 'Bearer ' + configuration.key, 'Content-Type': 'application/json' },
     body: JSON.stringify(providerRequest.body), redirect: 'manual', signal,
   });
+  outcome.status = response.status;
   return tutorProviderReply(configuration.provider, await readTutorProviderResponse(response, signal));
 }
 async function handleGET(request: Request) {
@@ -64,16 +69,22 @@ async function handlePOST(request: Request) {
     if (prepared) return jsonResponse({ ok: true, reply: prepared, mode: 'local', provider: 'local', prepared: true });
     const chain = selectTutorProviders(env as unknown as TutorEnvironment);
     if (!chain.length) return fallback('unconfigured');
+    if (!await demoAiAllowed(request, auth, 'tutor')) return fallback('unavailable');
     for (const [index, configuration] of chain.entries()) {
+      const outcome: { status?: number } = {};
       try {
         request.signal.throwIfAborted();
         // A provider with a fallback behind it gets a shorter deadline, so the next one still has time to answer.
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(index < chain.length - 1 ? 10000 : 15000)]);
-        const reply = await askProvider(configuration, message, history, context, signal);
+        const reply = await askProvider(configuration, message, history, context, signal, outcome);
         // A safety decline is final: it never moves on to a less restricted provider.
         if (reply === 'refused') break;
         if (reply) return jsonResponse({ ok: true, reply, mode: 'ai', provider: configuration.provider });
-      } catch { if (request.signal.aborted) break; }
+        reportOutage('tutor ' + configuration.provider, undefined);
+      } catch (error) {
+        if (request.signal.aborted) break;
+        reportOutage('tutor ' + configuration.provider, error, outcome.status);
+      }
     }
     return fallback('unavailable');
   } catch (error) { return errorResponse(error); }

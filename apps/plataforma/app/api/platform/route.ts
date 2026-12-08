@@ -6,6 +6,7 @@ import { readBounded } from "@/lib/server/storage";
 import { demoProfiles } from "@/lib/demo-profiles";
 
 export const dynamic = "force-dynamic";
+const knownSubmissions = (request: Request) => request.headers.get("x-letria-submissions");
 function withToken(request: Request, token: string): Request { const headers = new Headers(request.headers); headers.set("cookie", "letria_session=" + token); return new Request(request.url, { headers }); }
 async function handleGET(request: Request): Promise<Response> {
   try {
@@ -16,7 +17,7 @@ async function handleGET(request: Request): Promise<Response> {
     // A demonstration already open switches to the requested profile; a real account is never changed.
     else if (auth?.isDemo && demo && demoRole && demoRole !== auth.role) { await dispatch(auth, { action: "switchRole", role: demoRole }); auth = await getAuth(request); }
     if (!auth) throw new ApiError(401, "Entre na sua conta para acessar a plataforma.", "UNAUTHENTICATED");
-    return jsonResponse({ ok: true, data: await bootstrap(auth) }, 200, cookie);
+    return jsonResponse({ ok: true, data: await bootstrap(auth, knownSubmissions(request)) }, 200, cookie);
   } catch (error) { return errorResponse(error); }
 }
 async function handlePOST(request: Request): Promise<Response> {
@@ -36,10 +37,10 @@ async function handlePOST(request: Request): Promise<Response> {
       return jsonResponse({ ok: true, data: await bootstrap(auth) }, 200, sessionCookie(token, request));
     }
     if (!previous) throw new ApiError(401, "Sua sessão expirou. Atualize a página.", "UNAUTHENTICATED");
-    await rateLimit(request, "actions", previous.userId, 150);
+    await rateLimit(request, "actions", previous.userId, previous.role === "teacher" || previous.role === "admin" ? 600 : 150);
     const result = body.action === "changePassword" ? await changePassword(request, previous, body) : await dispatch(previous, body), auth = await getAuth(request);
     if (!auth) throw new ApiError(401, "Sua sessão foi encerrada. Atualize a página.", "UNAUTHENTICATED");
-    return jsonResponse({ ok: true, ...result, data: await bootstrap(auth) });
+    return jsonResponse({ ok: true, ...result, data: await bootstrap(auth, knownSubmissions(request)) });
   } catch (error) { return errorResponse(error); }
 }
 

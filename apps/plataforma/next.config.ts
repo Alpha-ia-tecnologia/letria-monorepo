@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Reading recordings are multipart uploads of up to 7 MB (two minutes of audio).
+  experimental: { serverActions: { bodySizeLimit: '8mb' } },
 };
 
 export default nextConfig;
